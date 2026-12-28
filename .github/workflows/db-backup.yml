@@ -79,8 +79,25 @@ jobs:
           # -Fc: custom format, best for pg_restore, ~5x smaller than plain SQL.
           # --no-owner --no-acl: skip role/ACL metadata so the dump is
           #   portable between Postgres instances with different roles.
+          #
+          # Hand-made copies (<table>_backup_YYYYMMDD) that this role cannot read
+          # are skipped with a warning: one unreadable table aborts all of
+          # pg_dump. Any other unreadable table must still fail the backup.
+          SKIP=$(psql "$DB_URL" -XAtq -v ON_ERROR_STOP=1 -c "
+            SELECT c.relname FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace
+              AND c.relkind IN ('r', 'p')
+              AND c.relname ~ '^[a-z0-9_]+_backup_[0-9]{8}\$'
+              AND NOT has_table_privilege(c.oid, 'SELECT')" </dev/null)
+          EXCLUDES=()
+          for t in $SKIP; do
+            echo "::warning::Table $t is NOT in this backup: the DB role has no SELECT on it."
+            EXCLUDES+=("--exclude-table=public.$t")
+          done
+
           pg_dump "$DB_URL" \
             --schema=public \
+            ${EXCLUDES[@]+"${EXCLUDES[@]}"} \
             --no-owner --no-acl \
             -Fc \
             -f "$OUT"
