@@ -54,9 +54,10 @@ jobs:
           DB_URL=""
           for f in .env.production.local .env.local .env .env.production; do
             [ -f "$f" ] || continue
-            # `|| true`: a file without DATABASE_URL must fall through to the next
-            # one, not kill the script silently (grep exits 1 under pipefail).
-            v=$( (grep -m1 '^DATABASE_URL=' "$f" || true) | cut -d= -f2- | sed "s/^[\"']//;s/[\"']$//")
+            # grep exit 1 = no DATABASE_URL in this file: fall through to the next
+            # one. Anything else (e.g. unreadable file) must still abort, or we
+            # could back up the wrong database.
+            v=$( (grep -m1 '^DATABASE_URL=' "$f" || [ $? -eq 1 ]) | cut -d= -f2- | sed "s/^[\"']//;s/[\"']$//")
             if [ -n "$v" ]; then DB_URL="$v"; break; fi
           done
           if [ -z "$DB_URL" ]; then
